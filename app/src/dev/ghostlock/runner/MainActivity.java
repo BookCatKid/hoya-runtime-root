@@ -625,6 +625,10 @@ public final class MainActivity extends Activity {
         if (lastRootOk) {
             Toast.makeText(this, "Applies at the next Get root", Toast.LENGTH_SHORT).show();
         }
+        if (Runner.ADB_REBOOT.equals(next)) {
+            Toast.makeText(this, "Needs an authorized adb key in /data/misc/adb/adb_keys",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void shellPrompt() {
