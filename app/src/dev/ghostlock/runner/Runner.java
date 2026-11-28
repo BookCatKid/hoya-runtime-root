@@ -15,9 +15,8 @@ final class Runner {
         void line(String s);
     }
 
-    /** Env for the slide_dep root path. The ADB-over-TCP flags are added from
-     *  the user's explicit choice (see adbMode); they are NOT hardcoded here,
-     *  because enabling network ADB is a trust-boundary decision. */
+    /** Env for the slide_dep root path. GHOST_ENABLE_ADB is added per the
+     *  user's explicit choice (adbMode); a LAN adb listener is not a default. */
     private static final String[][] EXPLOIT_ENV = {
             {"GHOST_STAGE", "slide_dep"},
             {"GHOST_WAITER_CORE", "2"},
@@ -97,13 +96,8 @@ final class Runner {
         for (String[] kv : EXPLOIT_ENV) {
             pb.environment().put(kv[0], kv[1]);
         }
-        // Enable ADB over TCP only per the user's explicit choice. "Until
-        // reboot" sets the non-persistent service.adb.tcp.port, which a reboot
-        // clears; "Off" passes nothing and keeps the classic kernel-SID nc
-        // shell only. There is deliberately no persistent ("at boot") choice:
-        // the app would have no way to clear persist.adb.tcp.port from the
-        // kernel-SID shell, so an auto-start-on-boot opt-in the app cannot
-        // revoke is left out of this change.
+        // "Until reboot" sets non-persistent service.adb.tcp.port. No at-boot
+        // option is offered: the app could not revoke it later.
         if (ADB_REBOOT.equals(adbMode(ctx))) {
             pb.environment().put("GHOST_ENABLE_ADB", "1");
         }
@@ -221,12 +215,9 @@ final class Runner {
         try {
             File dir = Payload.dir(ctx);
             File bootFile = new File(dir, "boot_id.txt");
-            // Never touch root state, or record a boot_id, while an exploit run
-            // is in progress: the slide stage spoofs /proc/.../boot_id, so a
-            // read now could store the fake value and make the next start wrongly
-            // wipe a daemon that is actually alive. Also leave it alone while
-            // ghost_rootd is still running — a live daemon means the state is
-            // current regardless of what boot_id says.
+            // Skip while a run is active or ghost_rootd is alive: the slide
+            // stage spoofs boot_id, so a mid-run read could store the fake
+            // value and wipe a live daemon on the next start.
             if (ExploitService.exploitActive() || rootDaemonAlive(dir)) {
                 return;
             }
@@ -262,7 +253,6 @@ final class Runner {
         }
     }
 
-    /** True when rootd.pid names a process that is still alive (/proc/<pid>). */
     private static boolean rootDaemonAlive(File dir) {
         String pid = readFile(new File(dir, "rootd.pid"));
         if (pid.length() == 0) {
