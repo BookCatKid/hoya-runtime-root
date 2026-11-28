@@ -153,8 +153,6 @@ public final class MainActivity extends Activity {
         scrollerParams.topMargin = dp(12);
         scrollerParams.bottomMargin = dp(12);
 
-        // Explicit ADB-over-TCP choice (off / until reboot). Its own row so it
-        // reads as a mode, not an action.
         adbButton = button(adbLabel(Runner.adbMode(this)), new Runnable() {
             @Override
             public void run() {
@@ -603,8 +601,6 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------- adb mode
 
-    // "at next root", not a live state: stored as a preference and applied
-    // when the exploit next runs; the button never opens/closes adbd itself.
     private String adbLabel(String mode) {
         if (Runner.ADB_OFF.equals(mode)) {
             return "ADB at next root: Off";

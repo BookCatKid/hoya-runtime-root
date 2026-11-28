@@ -15,8 +15,7 @@ final class Runner {
         void line(String s);
     }
 
-    /** Env for the slide_dep root path. GHOST_ENABLE_ADB is added per the
-     *  user's explicit choice (adbMode); a LAN adb listener is not a default. */
+    /** Env for the slide_dep root path. */
     private static final String[][] EXPLOIT_ENV = {
             {"GHOST_STAGE", "slide_dep"},
             {"GHOST_WAITER_CORE", "2"},
@@ -24,13 +23,11 @@ final class Runner {
             {"GHOST_FOPS_TRUE", "1"},
     };
 
-    /** ADB-over-TCP choice, persisted so the service can read it at run time. */
     static final String PREFS = "ghost_prefs";
     static final String KEY_ADB_MODE = "adb_mode";
     static final String ADB_OFF = "off";
     static final String ADB_REBOOT = "reboot"; // service.adb.tcp.port only (until reboot)
 
-    /** Current ADB-over-TCP mode; defaults to "until reboot". */
     static String adbMode(Context ctx) {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(KEY_ADB_MODE, ADB_REBOOT);
@@ -96,8 +93,7 @@ final class Runner {
         for (String[] kv : EXPLOIT_ENV) {
             pb.environment().put(kv[0], kv[1]);
         }
-        // "Until reboot" sets non-persistent service.adb.tcp.port. No at-boot
-        // option is offered: the app could not revoke it later.
+        // No at-boot option: the app could not revoke it later.
         if (ADB_REBOOT.equals(adbMode(ctx))) {
             pb.environment().put("GHOST_ENABLE_ADB", "1");
         }
