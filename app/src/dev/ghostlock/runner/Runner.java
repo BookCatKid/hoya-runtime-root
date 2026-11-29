@@ -350,6 +350,14 @@ final class Runner {
                     break;
                 }
                 if (System.currentTimeMillis() >= drainUntil) {
+                    // ghost_rootd renames rootcmd before executing, so a
+                    // still-present file means the command was never picked
+                    // up: the daemon is dead and this flag would wedge
+                    // every later probe behind a phantom running command.
+                    if (cmd.exists()) {
+                        outstanding = false;
+                        break;
+                    }
                     throw new IOException("previous root command is still running");
                 }
                 Thread.sleep(300);
