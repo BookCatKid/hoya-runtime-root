@@ -14,9 +14,10 @@
 | SELinux | enforcing (set permissive by the root chain) |
 
 `exploit/src/targets/hoya-PS75741.7082N/` holds the offsets and build
-constants for this kernel. The directory keeps the upstream target label
-(`hoya-PS75741.7082N`); the device build string is `PS75751.7809N`. The
-offsets are not portable to other Fire OS builds.
+constants. The directory keeps the upstream target label; the tested
+device reports build `PS75751.7809N`. The offsets are keyed to kernel
+`5.4.86-ab7`, not the build string, so the one committed target covers
+both and any other build carrying that kernel.
 
 ## Exploit summary
 
@@ -156,6 +157,7 @@ for the app). The documented set:
 | `GHOST_ROUTE=slide` | Use `run_slide_deposit_route()` (forked trio + `try_cfi_stage`) instead of the main-thread pselect route. |
 | `GHOST_PMODE` | `dep` (default) or `slide` payload shape. |
 | `GHOST_ROOTDIR` | Root mailbox directory (see below). |
+| `GHOST_ENABLE_ADB=1` | Bring up `adbd` on TCP 5555 after root (init's SID borrowed only for the setup, so `ghost_rootd` keeps the kernel SID); needs a staged key in `/data/misc/adb/adb_keys`. |
 | `GHOST_NOROOT=1` | Stop after the fake-fops read/write; do not install root. |
 | `GHOST_DUMP_INIT=1` | Dump `init_task` fields and stop before root install (layout check; `slide_dep` then reports a cfi miss). |
 | `GHOST_LEAK_ONLY=1` | Run KernelSnitch and exit. |

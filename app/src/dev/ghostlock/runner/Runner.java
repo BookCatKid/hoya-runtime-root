@@ -23,6 +23,21 @@ final class Runner {
             {"GHOST_FOPS_TRUE", "1"},
     };
 
+    static final String PREFS = "ghost_prefs";
+    static final String KEY_ADB_MODE = "adb_mode";
+    static final String ADB_OFF = "off";
+    static final String ADB_REBOOT = "reboot"; // service.adb.tcp.port only (until reboot)
+
+    static String adbMode(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_ADB_MODE, ADB_REBOOT);
+    }
+
+    static void setAdbMode(Context ctx, String mode) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_ADB_MODE, mode).apply();
+    }
+
     static final int EXPLOIT_TIMEOUT_MS = 300_000;
     static final String RUN_LOG = "ghost_run.log";
     /** Max bytes of one mailbox script. ghost_rootd accepts 64 KiB; this
@@ -77,6 +92,10 @@ final class Runner {
         pb.environment().put("GHOST_ROOTDIR", work.getAbsolutePath());
         for (String[] kv : EXPLOIT_ENV) {
             pb.environment().put(kv[0], kv[1]);
+        }
+        // No at-boot option: the app could not revoke it later.
+        if (ADB_REBOOT.equals(adbMode(ctx))) {
+            pb.environment().put("GHOST_ENABLE_ADB", "1");
         }
         return pb.start();
     }
@@ -192,25 +211,37 @@ final class Runner {
         try {
             File dir = Payload.dir(ctx);
             File bootFile = new File(dir, "boot_id.txt");
+            // Skip while a run may be active: the slide stage spoofs
+            // boot_id, so a mid-run read could store the fake value and
+            // wipe a live daemon later. The status record covers a run
+            // whose supervising process died.
+            if (ExploitService.exploitActive()
+                    || ExploitService.status(ctx).startsWith("running")) {
+                return;
+            }
             String cur = readFile(new File("/proc/sys/kernel/random/boot_id"));
             String prev = readFile(bootFile);
             if (cur.length() == 0) {
                 return;
             }
+            boolean stale;
             if (prev.length() == 0) {
                 // No boot record. If a root marker exists, the record was
                 // lost and the marker may be from an earlier boot.
-                if (new File(dir, "ROOTED").exists()
-                        || new File(dir, "rootd.pid").exists()) {
-                    for (String n : new String[]{"rootcmd", "rootout",
-                            "rootd.pid", "ROOTED", "exploit_status.txt"}) {
-                        new File(dir, n).delete();
-                    }
+                stale = new File(dir, "ROOTED").exists()
+                        || new File(dir, "rootd.pid").exists();
+            } else {
+                stale = !cur.equals(prev);
+            }
+            if (!stale) {
+                if (prev.length() == 0) {
+                    writeFile(bootFile, cur);
                 }
-                writeFile(bootFile, cur);
                 return;
             }
-            if (cur.equals(prev)) {
+            // An answering daemon means the differing boot_id is a spoof
+            // artifact, not a reboot.
+            if (daemonAnswering(ctx)) {
                 return;
             }
             // Boot changed: everything root-related is genuinely stale:
@@ -222,6 +253,45 @@ final class Runner {
             writeFile(bootFile, cur);
         } catch (Exception ignored) {
         }
+    }
+
+    /** True when ghost_rootd is answering: it renames files/rootcmd to
+        rootcmd.run within its 1s poll, so the file vanishing means the
+        daemon is alive. /proc cannot see a root-owned pid from this
+        domain; consuming the mailbox is the only reliable liveness check. */
+    static boolean daemonAnswering(Context ctx) {
+        File dir = Payload.dir(ctx);
+        File cmd = new File(dir, "rootcmd");
+        File tmp = new File(dir, "rootcmd.tmp");
+        try {
+            FileOutputStream os = new FileOutputStream(tmp, false);
+            try {
+                os.write(":\n".getBytes("UTF-8"));
+                os.flush();
+            } finally {
+                os.close();
+            }
+            if (!tmp.renameTo(cmd)) {
+                tmp.delete();
+                return false;
+            }
+        } catch (java.io.IOException e) {
+            return false;
+        }
+        long deadline = System.currentTimeMillis() + 2500;
+        while (System.currentTimeMillis() < deadline) {
+            if (!cmd.exists()) {
+                return true;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        cmd.delete();
+        return false;
     }
 
     /** Read a file via stream; /proc entries report length 0. */

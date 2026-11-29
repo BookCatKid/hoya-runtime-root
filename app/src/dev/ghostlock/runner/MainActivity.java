@@ -14,6 +14,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayDeque;
 
@@ -42,6 +43,7 @@ public final class MainActivity extends Activity {
     private ScrollView scroller;
     private Button netButton;
     private Button getRootButton;
+    private Button adbButton;
     private volatile boolean poller;
     private volatile boolean refreshing;
     private volatile long shownLogLen = -1;
@@ -151,6 +153,20 @@ public final class MainActivity extends Activity {
         scrollerParams.topMargin = dp(12);
         scrollerParams.bottomMargin = dp(12);
 
+        adbButton = button(adbLabel(Runner.adbMode(this)), new Runnable() {
+            @Override
+            public void run() {
+                cycleAdbMode();
+            }
+        });
+        LinearLayout adbRow = new LinearLayout(this);
+        adbRow.setOrientation(LinearLayout.HORIZONTAL);
+        adbRow.addView(adbButton, weight());
+        LinearLayout.LayoutParams adbRowParams =
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        adbRowParams.bottomMargin = dp(8);
+
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
 
@@ -185,6 +201,7 @@ public final class MainActivity extends Activity {
         root.addView(status);
         root.addView(banner);
         root.addView(scroller, scrollerParams);
+        root.addView(adbRow, adbRowParams);
         root.addView(buttons);
         return root;
     }
@@ -580,6 +597,38 @@ public final class MainActivity extends Activity {
                         ? "Stop net shell" : "Network shell");
             }
         });
+    }
+
+    // ------------------------------------------------------- adb mode
+
+    private String adbLabel(String mode) {
+        if (Runner.ADB_OFF.equals(mode)) {
+            return "ADB at next root: Off";
+        }
+        return "ADB at next root: Until reboot";
+    }
+
+    private void updateAdbButton() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                adbButton.setText(adbLabel(Runner.adbMode(MainActivity.this)));
+            }
+        });
+    }
+
+    private void cycleAdbMode() {
+        String cur = Runner.adbMode(this);
+        String next = Runner.ADB_OFF.equals(cur) ? Runner.ADB_REBOOT : Runner.ADB_OFF;
+        Runner.setAdbMode(this, next);
+        updateAdbButton();
+        if (lastRootOk) {
+            Toast.makeText(this, "Applies at the next Get root", Toast.LENGTH_SHORT).show();
+        }
+        if (Runner.ADB_REBOOT.equals(next)) {
+            Toast.makeText(this, "Needs an authorized adb key in /data/misc/adb/adb_keys",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void shellPrompt() {

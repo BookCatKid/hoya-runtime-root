@@ -22,6 +22,13 @@ apps targeting API 29 or newer).
    give it a non-zero adj (service class, ~200), writes
    `oom_score_adj=200` itself, then runs the payload with output
    appended to `files/ghost_run.log`.
+   **ADB over TCP is a user choice, not a default.** The button cycles
+   **Off / Until reboot** (default *Until reboot*) and applies at the
+   next root run — it does not toggle adbd itself. There is no at-boot
+   option because the app could not revoke it later. Enabling restarts
+   `adbd` (dropping any attached host) and needs a staged host key in
+   `/data/misc/adb/adb_keys`. The 4444 nc shell stays full-root either
+   way.
 3. The status view probes the mailbox with `id` at most every 10
    seconds; the network shell probes on its own. A `uid=0` answer flips
    the UI to ROOTED and shows the recorded pid. A `ROOTED` file with no

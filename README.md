@@ -242,6 +242,26 @@ does not produce a usable deposit on this target; the app always uses
 [docs/DEVICE.md](docs/DEVICE.md) for the recipe, the environment knobs
 and what the logs mean.
 
+## ADB over TCP (optional)
+
+`ghost_rootd` runs in `u:r:kernel:s0`, which has no binder, so `pm`, `am`,
+`settings` and friends fail from the 4444 shell. ADB over TCP gives the
+host a real `u:r:shell:s0` with full binder while the nc shell stays full
+root.
+
+It is an explicit choice in the app. The **ADB** button cycles **Off** (nc shell
+only) and **Until reboot** (default; `service.adb.tcp.port`, cleared by a
+reboot).
+
+Before enabling it:
+
+- Enabling **restarts `adbd`**, dropping any attached adb host until it
+  reconnects.
+- `ro.adb.secure=1` and the Show has no approval UI, so the payload
+  refuses to open `5555` unless a host key is already staged in
+  `/data/misc/adb/adb_keys`.
+- An adb-enable failure is logged but never fails root.
+
 ## Contributing
 
 Issues and pull requests are both welcome.
