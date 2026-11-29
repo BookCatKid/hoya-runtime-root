@@ -238,8 +238,11 @@ on property:service.adb.tcp.port=5555
 each boot; the property trigger restarts `adbd` so the port binds.
 Verified on `PS75751.7809N`: `adb connect <ip>:5555` answers on a fresh
 boot with no exploit run. Revoke by deleting the file and rebooting.
+
 Every boot then exposes adb on the LAN, gated only by the staged-key
-check under `ro.adb.secure` — weigh that before installing it.
+check under `ro.adb.secure`. Check `getprop ro.adb.secure` first: it is
+`1` on this build, but on an insecure build the same trigger opens an
+unauthenticated shell — weigh that before installing it.
 
 ## App-uid note (oom_score_adj)
 
