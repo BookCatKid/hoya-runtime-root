@@ -219,6 +219,31 @@ the same directory.
 - Kill processes by explicit PID; `pkill -f` can match the daemon's own
   command line.
 
+## ADB on every boot
+
+The app's **Until reboot** mode only opens adbd after a successful run.
+To open it at every boot without rooting, write an init trigger once,
+while rooted, into `/odm/etc/init` — same directory and
+`vendor_configs_file` context as `home-redirect.rc`, mode 644:
+
+```
+on late_start
+    setprop service.adb.tcp.port 5555
+
+on property:service.adb.tcp.port=5555
+    restart adbd
+```
+
+`service.adb.tcp.port` does not persist, so `late_start` re-sets it on
+each boot; the property trigger restarts `adbd` so the port binds.
+Verified on `PS75751.7809N`: `adb connect <ip>:5555` answers on a fresh
+boot with no exploit run. Revoke by deleting the file and rebooting.
+
+Every boot then exposes adb on the LAN, gated only by the staged-key
+check under `ro.adb.secure`. Check `getprop ro.adb.secure` first: it is
+`1` on this build, but on an insecure build the same trigger opens an
+unauthenticated shell — weigh that before installing it.
+
 ## App-uid note (oom_score_adj)
 
 The spray/grooming counts are calibrated for `oom_score_adj=200`, the

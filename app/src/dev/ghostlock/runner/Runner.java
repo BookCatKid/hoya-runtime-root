@@ -52,6 +52,7 @@ final class Runner {
     /** A command that timed out and may still be running in ghost_rootd. */
     private static boolean outstanding;
     private static long outstandingBase;
+    private static long outstandingSince;
 
     private Runner() {
     }
@@ -350,6 +351,19 @@ final class Runner {
                     break;
                 }
                 if (System.currentTimeMillis() >= drainUntil) {
+                    // ghost_rootd renames rootcmd before executing, so a
+                    // still-present file means the command was never picked
+                    // up: the daemon is dead and this flag would wedge
+                    // every later probe behind a phantom running command.
+                    // The 150s bound covers a daemon that consumed the
+                    // command and died before answering: it kills commands
+                    // at 120s and always writes [rc=], so nothing live can
+                    // still be running past it.
+                    if (cmd.exists()
+                            || System.currentTimeMillis() - outstandingSince > 150_000) {
+                        outstanding = false;
+                        break;
+                    }
                     throw new IOException("previous root command is still running");
                 }
                 Thread.sleep(300);
@@ -390,6 +404,7 @@ final class Runner {
         }
         outstanding = true;
         outstandingBase = baseLen;
+        outstandingSince = System.currentTimeMillis();
         return sb.toString();
     }
 
