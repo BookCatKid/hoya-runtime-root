@@ -219,6 +219,37 @@ the same directory.
 - Kill processes by explicit PID; `pkill -f` can match the daemon's own
   command line.
 
+## Freezing OTA updates
+
+Do this first. An OTA that replaces the kernel build ends the exploit —
+the offsets and the sprayed layout are keyed to `5.4.86-ab7`, and a new
+build retires every measured number here.
+
+`pm disable-user` on the OTA packages fails as shell:
+`SecurityException: Cannot disable a protected package`, only uid 1000
+may. The check keys on the calling uid, not the target, so uid 0 in the
+shell domain passes:
+
+```
+runcon u:r:shell:s0 pm disable-user com.amazon.device.software.ota
+runcon u:r:shell:s0 pm disable-user com.amazon.device.software.ota.override
+```
+
+Verified on `PS75751.7809N`: persists as `enabled="3"` in
+`/data/system/users/0/package-restrictions.xml` and survives reboots.
+`com.amazon.device.smarthome.ota` was left enabled — it is the
+Zigbee/hub firmware service, not the OS updater.
+
+Optional belt and braces: drop the OTA app's outbound traffic by uid.
+The uid is per-device — `dumpsys package com.amazon.device.software.ota
+| grep userId` gives `userId=10023` here — and the rules do not
+persist, so re-apply them after root:
+
+```
+iptables  -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
+ip6tables -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
+```
+
 ## ADB on every boot
 
 The app's **Until reboot** mode only opens adbd after a successful run.
@@ -251,6 +282,20 @@ value Android assigns a process whose only component is a foreground
 service. A visible activity forces `oom_score_adj=0`, under which the LMK
 never trims idle shaping children and the deposit misses. The companion
 app therefore runs the payload inside a foreground service.
+
+## Boot-chain notes (negative results)
+
+From issue #3's bootloader dig: no software-only persistence path found.
+
+- The appended RSA-PSS cert (`Amazon Lab126, Common Kernel Signing
+  Production CA`, `product:hoya` signer) appears only inside the
+  boot/recovery images, not in the bootloader partition — whatever
+  verifies it uses a different, non-extractable key.
+- The bootloader partition is a chain of `@ML `-magic blobs with
+  per-blob signatures; no U-Boot strings in the clear
+  (compressed/obfuscated), no env storage in misc/reserved/nvcfg/
+  cri_data. With `rpmb_state=1`, the env plausibly lives in RPMB.
+- Net: permanent root looks to require writing a verified partition.
 
 ## Logs
 
