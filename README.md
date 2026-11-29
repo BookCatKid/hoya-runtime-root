@@ -262,6 +262,9 @@ Before enabling it:
   `/data/misc/adb/adb_keys`.
 - An adb-enable failure is logged but never fails root.
 
+For adb at every boot without a root run, see the init-trigger recipe
+in [docs/DEVICE.md](docs/DEVICE.md#adb-on-every-boot).
+
 ## Contributing
 
 Issues and pull requests are both welcome.
