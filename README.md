@@ -16,6 +16,10 @@ self-contained Android app that runs it on the device.
 >   any moment, including during an update or while something is
 >   writing. Do not run it on a device you depend on. Do not run it on a
 >   device you do not own. Authorized use only, see [NOTICE](NOTICE).
+> - **One write can brick it.** Root lets you write anywhere, but
+>   `/system` and `/vendor` are `dm-verity` — a changed block fails
+>   verification on read and the device boot-loops, with no unlock and
+>   no way back. Only `/odm`, `/product` and `/data` are writable.
 > - **Support.** Issues and pull requests are welcome. A patch that
 >   fixes the problem tends to land faster than a report that describes
 >   it, so send the change if you can, but an issue is a fine way to
