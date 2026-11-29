@@ -219,6 +219,51 @@ the same directory.
 - Kill processes by explicit PID; `pkill -f` can match the daemon's own
   command line.
 
+## Freezing OTA updates
+
+Do this first. An OTA that replaces the kernel build ends the exploit —
+the offsets and the sprayed layout are keyed to `5.4.86-ab7`, and a new
+build retires every measured number here.
+
+`pm disable-user` on the OTA packages fails as shell:
+`SecurityException: Cannot disable a protected package`, only uid 1000
+may. The check keys on the calling uid, not the target, so uid 0 in the
+shell domain passes:
+
+```
+runcon u:r:shell:s0 pm disable-user com.amazon.device.software.ota
+runcon u:r:shell:s0 pm disable-user com.amazon.device.software.ota.override
+```
+
+Verified on `PS75751.7809N`: persists as `enabled="3"` in
+`/data/system/users/0/package-restrictions.xml` and survives reboots.
+`com.amazon.device.smarthome.ota` was left enabled — it is the
+Zigbee/hub firmware service, not the OS updater.
+
+This freezes all OS updates, security patches included — that is the
+point here, but it is a trade, not a free win. Each command commits
+separately, so confirm both ran before treating the freeze as done
+(`pm list packages -d` shows the disabled set). To undo:
+
+```
+runcon u:r:shell:s0 pm enable com.amazon.device.software.ota
+runcon u:r:shell:s0 pm enable com.amazon.device.software.ota.override
+```
+
+Optional belt and braces: drop the OTA app's outbound traffic by uid.
+The uid is per-device — `dumpsys package com.amazon.device.software.ota
+| grep userId` gives `userId=10023` here — and the rules do not
+persist, so re-apply them after root:
+
+```
+iptables  -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
+ip6tables -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
+```
+
+Both rules insert independently — if you want the block complete,
+check both `iptables -L OUTPUT` and `ip6tables -L OUTPUT` show the
+DROP before relying on it.
+
 ## ADB on every boot
 
 The app's **Until reboot** mode only opens adbd after a successful run.
@@ -251,6 +296,45 @@ value Android assigns a process whose only component is a foreground
 service. A visible activity forces `oom_score_adj=0`, under which the LMK
 never trims idle shaping children and the deposit misses. The companion
 app therefore runs the payload inside a foreground service.
+
+## Verified partitions: never write raw block devices
+
+Two layers check partitions, and both brick on a bad write:
+
+- `/system` and `/vendor` mount through dm-verity (`dm-0`, `dm-1`):
+  the kernel checks every block against a hash tree whose root lives
+  in the signed boot chain. A changed block fails verification on
+  read — and if the boot path reads it, the device boot-loops.
+- `boot`, `recovery`, `logo`, `reserved` and the bootloader blobs are
+  signature-checked by earlier stages before they run. An image that
+  reads back perfectly after your write still fails at boot — and
+  fails early: no logo, no fastboot, just a reset loop. Read-back
+  verifies your bytes, never the signature.
+
+There is no known software way back from either: no fastboot flash and
+no known bootrom escape for the T7 (an unlock itself is not ruled
+out — the table above). A dead unit is not always gone: the eMMC can
+be rewritten in place with the SoC held in reset, but that is bench
+work needing dumps of whatever was overwritten. Without that equipment
+or the dumps, one write is a permanent brick.
+
+`/odm` and `/product` are plain ext4, not verified — that is why the
+init triggers above can live there. Everything this project writes
+goes to `/odm`, `/data`, or nowhere.
+
+## Boot-chain notes (negative results)
+
+From issue #3's bootloader dig: no software-only persistence path found.
+
+- The appended RSA-PSS cert (`Amazon Lab126, Common Kernel Signing
+  Production CA`, `product:hoya` signer) appears only inside the
+  boot/recovery images, not in the bootloader partition — whatever
+  verifies it uses a different, non-extractable key.
+- The bootloader partition is a chain of `@ML `-magic blobs with
+  per-blob signatures; no U-Boot strings in the clear
+  (compressed/obfuscated), no env storage in misc/reserved/nvcfg/
+  cri_data. With `rpmb_state=1`, the env plausibly lives in RPMB.
+- Net: permanent root looks to require writing a verified partition.
 
 ## Logs
 
