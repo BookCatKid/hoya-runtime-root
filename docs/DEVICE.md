@@ -240,6 +240,16 @@ Verified on `PS75751.7809N`: persists as `enabled="3"` in
 `com.amazon.device.smarthome.ota` was left enabled — it is the
 Zigbee/hub firmware service, not the OS updater.
 
+This freezes all OS updates, security patches included — that is the
+point here, but it is a trade, not a free win. Each command commits
+separately, so confirm both ran before treating the freeze as done
+(`pm list packages -d` shows the disabled set). To undo:
+
+```
+runcon u:r:shell:s0 pm enable com.amazon.device.software.ota
+runcon u:r:shell:s0 pm enable com.amazon.device.software.ota.override
+```
+
 Optional belt and braces: drop the OTA app's outbound traffic by uid.
 The uid is per-device — `dumpsys package com.amazon.device.software.ota
 | grep userId` gives `userId=10023` here — and the rules do not
@@ -249,6 +259,10 @@ persist, so re-apply them after root:
 iptables  -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
 ip6tables -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
 ```
+
+Both rules insert independently — if you want the block complete,
+check both `iptables -L OUTPUT` and `ip6tables -L OUTPUT` show the
+DROP before relying on it.
 
 ## ADB on every boot
 
@@ -297,9 +311,12 @@ Two layers check partitions, and both brick on a bad write:
   fails early: no logo, no fastboot, just a reset loop. Read-back
   verifies your bytes, never the signature.
 
-There is no way back from either: the bootloader is locked, there is
-no fastboot flash, no known bootrom escape for the T7, and no unbrick
-tool. One write is a permanent brick.
+There is no known software way back from either: no fastboot flash and
+no known bootrom escape for the T7 (an unlock itself is not ruled
+out — the table above). A dead unit is not always gone: the eMMC can
+be rewritten in place with the SoC held in reset, but that is bench
+work needing dumps of whatever was overwritten. Without that equipment
+or the dumps, one write is a permanent brick.
 
 `/odm` and `/product` are plain ext4, not verified — that is why the
 init triggers above can live there. Everything this project writes
