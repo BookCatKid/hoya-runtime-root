@@ -30,6 +30,12 @@ self-contained Android app that runs it on the device.
 > - **Unverified beyond one device.** It has been run on one Echo Show
 >   15. A matching build fingerprint is not a promise that it works on
 >   yours.
+> - **No security boundaries.** Root is unauthenticated: port 4444
+>   hands `uid 0` to anything on your LAN, the mailbox and any loaded
+>   grant module do the same locally, and the kernel is unpatched — any
+>   installed app can run this exploit. A rooted hoya is a device where
+>   everything on it and on your network can be root. Use a network you
+>   control.
 >
 > Read [Limitations](#limitations) before you try anything.
 
@@ -47,6 +53,7 @@ not touch the bootloader or `dm-verity`.
 | `docs/DEVICE.md` | Device facts, exploit recipe, tuning knobs, root mailbox |
 | `docs/APP.md` | App architecture, build and file layout |
 | `tools/measure.sh` | Measures the exploit's success rate over N clean-boot runs |
+| `mod/` | `ghost_grant.ko` source: per-boot root-grant module (`/proc/ghost_grant` write → `uid 0`) |
 | `app/store/` | Store icons for LAT: `tablet_large_icon.png` (512x512, transparent), `fire_tv_icon.png` (1280x720, opaque), and their SVG sources |
 | `CREDITS.md` | Upstream provenance (NebuSec/CyberMeowfia IonStack, Apache-2.0; KernelSnitch, MIT) |
 

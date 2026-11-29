@@ -289,6 +289,46 @@ check under `ro.adb.secure`. Check `getprop ro.adb.secure` first: it is
 `1` on this build, but on an insecure build the same trigger opens an
 unauthenticated shell — weigh that before installing it.
 
+## Kernel module: deterministic re-root
+
+`mod/` builds `ghost_grant.ko`: once it is loaded, any root grant is a
+write to `/proc/ghost_grant` (`commit_creds(prepare_kernel_cred)` on
+the writer). It lives in the kernel, so it survives app force-stops
+and uninstalls — the exploit is needed once per boot instead of once
+per root session.
+
+Push the `.ko` to `/data/local/tmp/ghost_grant.ko` and the daemon loads
+it automatically after every successful run — the file persists across
+reboots, so one push is the whole setup. The auto-load lives in
+`ghost_rootd`, so only the daemon root path gets it (the `MODPROBE` and
+`CORE` returns never reach it). To opt out, delete the file — that
+stops future auto-loads; a module already resident stays until
+`rmmod ghost_grant` or the next reboot.
+
+Why an unsigned module loads on this `MODVERSIONS=y` build (issue #3):
+`CONFIG_MODULE_SIG` is off, and 5.4's version checks warn-and-allow
+when a `__versions` entry is missing — no `Module.symvers` needed.
+`vermagic` must match exactly (`5.4.86-ab7 SMP preempt mod_unload
+modversions aarch64`): build against vanilla 5.4.86 with the device
+`/proc/config.gz`, `CONFIG_LOCALVERSION="-ab7"` and
+`CONFIG_LOCALVERSION_AUTO` off (the `-ab7` came from git describe, not
+the config).
+
+```
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- modules_prepare
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M=<repo>/mod modules
+```
+
+On macOS the host tools also need GNU sed/coreutils, libelf, OpenSSL
+and a `uuid_t` collision rename in `scripts/mod/file2alias.c`; a Linux
+host needs none of that.
+
+Verified on `PS75751.7809N`: a `uid=2000` adb shell wrote to
+`/proc/ghost_grant` and immediately had
+`uid=0(root) context=u:r:kernel:s0`. `mod/ghost_grant.c` is the whole
+thing; a bad `struct` layout would panic at insmod, which a reboot
+clears — the load-time risk is bounded by a reboot.
+
 ## App-uid note (oom_score_adj)
 
 The spray/grooming counts are calibrated for `oom_score_adj=200`, the
