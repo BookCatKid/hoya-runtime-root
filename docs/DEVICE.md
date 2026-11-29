@@ -283,6 +283,20 @@ service. A visible activity forces `oom_score_adj=0`, under which the LMK
 never trims idle shaping children and the deposit misses. The companion
 app therefore runs the payload inside a foreground service.
 
+## Verified partitions: do not write /system or /vendor
+
+`/system` and `/vendor` mount through dm-verity (`dm-0`, `dm-1`): the
+kernel checks every block against a hash tree whose root lives in the
+signed boot chain. A changed block fails verification the moment it is
+read — and if the boot path reads it, the device boot-loops. There is
+no way back: the bootloader is locked, there is no fastboot flash, no
+known bootrom escape for the T7, and no unbrick tool. One write is a
+permanent brick.
+
+`/odm` and `/product` are plain ext4, not verified — that is why the
+init triggers above can live there. Everything this project writes
+goes to `/odm`, `/data`, or nowhere.
+
 ## Boot-chain notes (negative results)
 
 From issue #3's bootloader dig: no software-only persistence path found.
