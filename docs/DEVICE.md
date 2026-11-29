@@ -283,15 +283,23 @@ service. A visible activity forces `oom_score_adj=0`, under which the LMK
 never trims idle shaping children and the deposit misses. The companion
 app therefore runs the payload inside a foreground service.
 
-## Verified partitions: do not write /system or /vendor
+## Verified partitions: never write raw block devices
 
-`/system` and `/vendor` mount through dm-verity (`dm-0`, `dm-1`): the
-kernel checks every block against a hash tree whose root lives in the
-signed boot chain. A changed block fails verification the moment it is
-read — and if the boot path reads it, the device boot-loops. There is
-no way back: the bootloader is locked, there is no fastboot flash, no
-known bootrom escape for the T7, and no unbrick tool. One write is a
-permanent brick.
+Two layers check partitions, and both brick on a bad write:
+
+- `/system` and `/vendor` mount through dm-verity (`dm-0`, `dm-1`):
+  the kernel checks every block against a hash tree whose root lives
+  in the signed boot chain. A changed block fails verification on
+  read — and if the boot path reads it, the device boot-loops.
+- `boot`, `recovery`, `logo`, `reserved` and the bootloader blobs are
+  signature-checked by earlier stages before they run. An image that
+  reads back perfectly after your write still fails at boot — and
+  fails early: no logo, no fastboot, just a reset loop. Read-back
+  verifies your bytes, never the signature.
+
+There is no way back from either: the bootloader is locked, there is
+no fastboot flash, no known bootrom escape for the T7, and no unbrick
+tool. One write is a permanent brick.
 
 `/odm` and `/product` are plain ext4, not verified — that is why the
 init triggers above can live there. Everything this project writes
