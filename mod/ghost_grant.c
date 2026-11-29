@@ -11,10 +11,14 @@ static struct proc_dir_entry *ent;
 static ssize_t grant_write(struct file *f, const char __user *buf,
                            size_t n, loff_t *off)
 {
-    /* commit_creds returns 0 on success, not nonzero. */
-    if (commit_creds(prepare_kernel_cred(NULL)) == 0)
-        return n;
-    return -EPERM;
+    struct cred *c = prepare_kernel_cred(NULL);
+
+    /* prepare_kernel_cred can fail under memory pressure; commit_creds
+     * dereferences its argument, so NULL in is a panic, not -EPERM. */
+    if (!c)
+        return -ENOMEM;
+    commit_creds(c);
+    return n;
 }
 
 /* 5.4 uses file_operations; proc_ops arrived in 5.6. */

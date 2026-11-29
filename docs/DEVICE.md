@@ -254,7 +254,11 @@ per root session.
 
 Push the `.ko` to `/data/local/tmp/ghost_grant.ko` and the daemon loads
 it automatically after every successful run — the file persists across
-reboots, so one push is the whole setup. To opt out, delete the file.
+reboots, so one push is the whole setup. The auto-load lives in
+`ghost_rootd`, so only the daemon root path gets it (the `MODPROBE` and
+`CORE` returns never reach it). To opt out, delete the file — that
+stops future auto-loads; a module already resident stays until
+`rmmod ghost_grant` or the next reboot.
 
 Why an unsigned module loads on this `MODVERSIONS=y` build (issue #3):
 `CONFIG_MODULE_SIG` is off, and 5.4's version checks warn-and-allow
