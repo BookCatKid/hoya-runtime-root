@@ -246,11 +246,15 @@ unauthenticated shell — weigh that before installing it.
 
 ## Kernel module: deterministic re-root
 
-`mod/` builds `ghost_grant.ko`: after a successful run, `insmod` it
-once and any later root grant is a write to `/proc/ghost_grant`
-(`commit_creds(prepare_kernel_cred)` on the writer). It lives in the
-kernel, so it survives app force-stops and uninstalls — the exploit is
-needed once per boot instead of once per root session.
+`mod/` builds `ghost_grant.ko`: once it is loaded, any root grant is a
+write to `/proc/ghost_grant` (`commit_creds(prepare_kernel_cred)` on
+the writer). It lives in the kernel, so it survives app force-stops
+and uninstalls — the exploit is needed once per boot instead of once
+per root session.
+
+Push the `.ko` to `/data/local/tmp/ghost_grant.ko` and the daemon loads
+it automatically after every successful run — the file persists across
+reboots, so one push is the whole setup. To opt out, delete the file.
 
 Why an unsigned module loads on this `MODVERSIONS=y` build (issue #3):
 `CONFIG_MODULE_SIG` is off, and 5.4's version checks warn-and-allow
