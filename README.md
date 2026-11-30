@@ -95,6 +95,15 @@ own Amazon developer account and your own LAT app; this project cannot
 ship one for you. Upload the APK to your LAT app, then install it on the
 device through the Appstore.
 
+**Different LAT developer accounts need different package names.** If
+Amazon rejects the release APK because the package belongs to another
+developer, open the [browser-based APK customizer]
+(https://bookcatkid.github.io/hoya-runtime-root/customize/). Select the
+release APK and generate a personalized, signed APK for your own LAT
+account. Upload that APK instead, and save the downloaded private signing
+key backup for future updates. The tool runs entirely in your browser;
+it does not upload the APK or signing key.
+
 ## Limitations
 
 Read these before running anything.

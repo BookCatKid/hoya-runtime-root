@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Hoya APK Customizer</title>
+  <meta name="description" content="Give the Hoya runtime root APK a unique package name for Amazon Live App Testing. Everything runs locally in your browser.">
+  <style>
+    :root { color-scheme: dark; font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, sans-serif; background: #111318; color: #e8eaf0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 48px 20px; }
+    main { max-width: 690px; margin: auto; }
+    h1 { font-size: clamp(1.8rem, 4vw, 2.25rem); letter-spacing: -.04em; line-height: 1.1; margin-bottom: .45rem; }
+    h2 { margin-top: 0; font-size: 1.15rem; }
+    p { color: #acb3c0; }
+    a { color: #94b7ff; }
+    .panel { border: 1px solid #303541; border-radius: 12px; padding: 22px; margin-top: 28px; background: #191c22; }
+    label { display:block; font-weight: 600; margin-bottom: 8px; }
+    input[type="text"], input[type="file"] { font: inherit; color: inherit; width: 100%; background: #101217; border: 1px solid #414754; border-radius: 8px; padding: 11px 13px; }
+    input[type="text"]:focus-visible, input[type="file"]:focus-visible, button:focus-visible { outline: 2px solid #8faefa; outline-offset: 2px; }
+    button { font: inherit; cursor: pointer; padding: 11px 17px; border-radius: 8px; color: #f2f3f7; background: #303745; border: 1px solid #4e5868; }
+    button:hover:not(:disabled) { background: #434d60; }
+    button:disabled { cursor:not-allowed; opacity: .6; }
+    button.primary { color: #11151c; border-color: #abc1f8; background: #a6bdfa; font-weight: 700; width: 100%; margin-top: 22px; }
+    button.primary:hover:not(:disabled) { background: #c1d1ff; }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .row input { min-width:0; flex:1; }
+    .helper { font-size: .88rem; color: #9ca6b7; margin: 8px 0 20px; }
+    .step { color:#aeb7c7; font-size:.9rem; margin-bottom: 12px; }
+    .success { border-color: #677e6f; }
+    .success p { color: #c3ddca; }
+    .status { margin-top: 18px; min-height: 25px; }
+    .error { color: #ffb6b6; }
+    .hidden { display: none; }
+    #download { width: 100%; background: #253c2e; border-color: #557d5e; }
+    .small { font-size: .88rem; }
+    .footer { margin-top: 32px; font-size: .87rem; }
+    @media (max-width: 480px) { .row { flex-direction:column; align-items:stretch; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Hoya APK Customizer</h1>
+    <p>Create a unique APK for your own Amazon Live App Testing account. No Android SDK or terminal required. The APK and signing key stay on your device; nothing is uploaded to this website.</p>
+    <div class="panel">
+      <form id="customizer">
+        <div class="step">Step 1 of 3</div>
+        <label for="apk">Select the official Hoya runner APK</label>
+        <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive" required>
+        <p class="helper">First <a href="https://github.com/BookCatKid/hoya-runtime-root/releases/latest" target="_blank" rel="noopener noreferrer">download hoya-runner from GitHub Releases</a>, then choose that .apk file here. The latest supported source layout is the original <code>dev.ghostlock.runner</code> package.</p>
+        <div class="step">Step 2 of 3</div>
+        <label for="pkg">Your unique Android package name</label>
+        <div class="row">
+          <input id="pkg" name="pkg" type="text" spellcheck="false" autocomplete="off" pattern="dev\.hoya\.[a-z][a-z0-9]{10}" maxlength="20" required>
+          <button type="button" id="randomize">Generate another</button>
+        </div>
+        <p class="helper">A random package name is prefilled. You can keep it. If you update this app later, use the same name and signing key.</p>
+        <div class="step">Step 3 of 3 (optional)</div>
+        <label for="keyfile">Use an existing signing key backup</label>
+        <input id="keyfile" type="file" accept=".json,application/json">
+        <p class="helper">Only needed for updates to a previously customized APK. Otherwise a new private signing key is generated in your browser.</p>
+        <button class="primary" id="create" type="submit">Create customized APK</button>
+      </form>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </div>
+    <div id="result" class="panel success hidden">
+      <h2>Your APK is ready</h2>
+      <p id="result-summary"></p>
+      <button type="button" id="download">Download customized APK</button>
+      <p><button type="button" id="key-download">Download signing key backup</button></p>
+      <p class="small"><strong>Keep the signing key backup private and safe.</strong> You'll need it (and the same package name) to update this APK under the same LAT application. Losing the key means you must create a new package name for future uploads.</p>
+    </div>
+    <p class="footer">For Fire OS 7 / Android 9. The generated APK uses Android APK Signature Scheme v2. Package names differ; the exploit payload is unchanged. <a href="https://github.com/BookCatKid/hoya-runtime-root">Source code</a>.</p>
+  </main>
+  <script type="module">
+// Hoya LAT APK customizer. No dependencies, backend, or shared signing key.
+// Scope: the prebuilt Hoya runner APK with the original 20-character package ID.
+
+const ORIGINAL = 'dev.ghostlock.runner';
+const PREFIX = 'dev.hoya.';
+const SIGNATURE_ID = 0x7109871a;
+const SIGNING_ALGORITHM = 0x0103; // RSASSA-PKCS1-v1_5 with SHA-256
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+function assert(test, message) { if (!test) throw new Error(message); }
+function u16(n) { return Uint8Array.of(n & 255, (n >>> 8) & 255); }
+function u32(n) { return Uint8Array.of(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255); }
+function u64(n) {
+  assert(Number.isSafeInteger(n) && n >= 0, 'Invalid unsigned 64-bit integer');
+  return concat(u32(n >>> 0), u32(Math.floor(n / 2 ** 32)));
+}
+function read16(data, offset) { return new DataView(data.buffer, data.byteOffset, data.byteLength).getUint16(offset, true); }
+function read32(data, offset) { return new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(offset, true); }
+function concat(...arrays) {
+  const total = arrays.reduce((n, a) => n + a.length, 0);
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const arr of arrays) { bytes.set(arr, offset); offset += arr.length; }
+  return bytes;
+}
+function lengthPrefixed(bytes) { return concat(u32(bytes.length), bytes); }
+function view(data, start, end) {
+  assert(start >= 0 && start <= end && end <= data.length, 'APK has invalid ZIP offsets');
+  return data.subarray(start, end);
+}
+
+// ZIP entries are preserved as raw compressed bytes whenever possible. In modified
+// entries, STORE avoids recompression, and local alignment is explicitly restored.
+function parseZip(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let end = -1;
+  for (let i = data.length - 22; i >= Math.max(0, data.length - 65557); i--) {
+    if (read32(data, i) === 0x06054b50 && i + 22 + read16(data, i + 20) === data.length) { end = i; break; }
+  }
+  assert(end >= 0, 'Not a ZIP/APK (end record missing)');
+  const count = read16(data, end + 10);
+  const centralSize = read32(data, end + 12);
+  const centralOffset = read32(data, end + 16);
+  assert(read16(data, end + 8) === count && read16(data, end + 4) === 0 && read16(data, end + 6) === 0, 'Multi-disk ZIP unsupported');
+  assert(count !== 0xffff && centralSize !== 0xffffffff && centralOffset !== 0xffffffff, 'ZIP64 unsupported');
+  assert(centralOffset + centralSize === end, 'Invalid ZIP directory, or unsupported ZIP trailer');
+  const entries = [];
+  let at = centralOffset;
+  for (let i = 0; i < count; i++) {
+    assert(read32(data, at) === 0x02014b50, 'Invalid ZIP central directory');
+    const nameLength = read16(data, at + 28);
+    const extraLength = read16(data, at + 30);
+    const commentLength = read16(data, at + 32);
+    const recordEnd = at + 46 + nameLength + extraLength + commentLength;
+    const entryCentral = view(data, at, recordEnd);
+    const nameBytes = view(data, at + 46, at + 46 + nameLength);
+    const name = decoder.decode(nameBytes);
+    const localOffset = read32(data, at + 42);
+    assert(read32(data, localOffset) === 0x04034b50, `Invalid local header: ${name}`);
+    const localNameLength = read16(data, localOffset + 26);
+    const localExtraLength = read16(data, localOffset + 28);
+    const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
+    const compressedSize = read32(data, at + 20);
+    assert(name === decoder.decode(view(data, localOffset + 30, localOffset + 30 + localNameLength)), 'ZIP names differ between headers');
+    assert(!(read16(data, at + 8) & 1), 'Encrypted ZIP entries unsupported');
+    const method = read16(data, at + 10);
+    assert(method === 0 || method === 8, `Unsupported ZIP compression method ${method}: ${name}`);
+    entries.push({
+      name, central: entryCentral, local: view(data, localOffset, dataOffset),
+      compressed: view(data, dataOffset, dataOffset + compressedSize),
+      method, flags: read16(data, at + 8), size: read32(data, at + 24),
+      crc: read32(data, at + 16),
+    });
+    at = recordEnd;
+  }
+  assert(at === end, 'Invalid ZIP central directory length');
+  return { entries, comment: view(data, end + 22, data.length) };
+}
+
+async function decompress(entry) {
+  if (entry.method === 0) return entry.compressed.slice();
+  assert(typeof DecompressionStream !== 'undefined', 'Your browser cannot decompress APK files');
+  const stream = new Blob([entry.compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  assert(bytes.length === entry.size, `APK entry size mismatch: ${entry.name}`);
+  return bytes;
+}
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
+  let crc = n;
+  for (let i = 0; i < 8; i++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  return crc >>> 0;
+});
+function crc32(data) {
+  let crc = 0xffffffff;
+  for (const b of data) crc = crcTable[(crc ^ b) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function adler32(data) {
+  let a = 1, b = 0;
+  // Reduce every 5552 bytes to keep arithmetic exact.
+  for (let p = 0; p < data.length; p += 5552) {
+    for (const n of data.subarray(p, p + 5552)) { a += n; b += a; }
+    a %= 65521; b %= 65521;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+function replaceSameLength(data, from, to) {
+  assert(from.length === to.length, 'Replacement changed APK string size');
+  let count = 0;
+  for (let i = 0; i <= data.length - from.length; i++) {
+    let matches = true;
+    for (let j = 0; j < from.length; j++) if (data[i + j] !== from[j]) { matches = false; break; }
+    if (matches) { data.set(to, i); i += from.length - 1; count++; }
+  }
+  return count;
+}
+function utf16(s) {
+  const out = new Uint8Array(s.length * 2);
+  for (let i = 0; i < s.length; i++) { out[i * 2] = s.charCodeAt(i); out[i * 2 + 1] = 0; }
+  return out;
+}
+function patchPackage(data, packageName) {
+  const fromSlash = ORIGINAL.replaceAll('.', '/');
+  const toSlash = packageName.replaceAll('.', '/');
+  let found = 0;
+  for (const [from, to] of [[ORIGINAL, packageName], [fromSlash, toSlash]]) {
+    found += replaceSameLength(data, encoder.encode(from), encoder.encode(to));
+    found += replaceSameLength(data, utf16(from), utf16(to));
+  }
+  return found;
+}
+function updateDexHeader(data) {
+  assert(decoder.decode(data.subarray(0, 4)) === 'dex\n', 'Invalid classes.dex header');
+  // DEX header checksum is Adler32(data[12:]), and signature SHA1(data[32:]).
+  return crypto.subtle.digest('SHA-1', data.subarray(32)).then(hash => {
+    data.set(new Uint8Array(hash), 12);
+    data.set(u32(adler32(data.subarray(12))), 8);
+  });
+}
+
+function writeZip(entries, comment) {
+  const locals = [], centrals = [];
+  let offset = 0;
+  for (const e of entries) {
+    assert(e.compressed.length < 0xffffffff && e.size < 0xffffffff, 'ZIP64 unsupported');
+    const filenameLength = read16(e.local, 26);
+    const originalExtraLength = read16(e.local, 28);
+    const header = e.local.slice();
+    const flags = (e.flags & ~0x0008) >>> 0; // clear data-descriptor flag
+    header.set(u16(flags), 6);
+    header.set(u16(e.method), 8);
+    header.set(u32(e.crc), 14);
+    header.set(u32(e.compressed.length), 18);
+    header.set(u32(e.size), 22);
+    // Stored APK entries must have their data aligned for mmap / resource loading.
+    let pad = new Uint8Array(0);
+    if (e.method === 0) {
+      const amount = (4 - ((offset + header.length + 4) % 4)) % 4;
+      pad = concat(u16(0xfffe), u16(amount), new Uint8Array(amount));
+    }
+    header.set(u16(originalExtraLength + pad.length), 28);
+    locals.push(header, pad, e.compressed);
+    const c = e.central.slice();
+    c.set(u16(flags), 8);
+    c.set(u16(e.method), 10);
+    c.set(u32(e.crc), 16);
+    c.set(u32(e.compressed.length), 20);
+    c.set(u32(e.size), 24);
+    c.set(u32(offset), 42);
+    centrals.push(c);
+    offset += header.length + pad.length + e.compressed.length;
+  }
+  const head = concat(...locals);
+  const central = concat(...centrals);
+  const eocd = concat(
+    u32(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length),
+    u32(central.length), u32(head.length), u16(comment.length), comment,
+  );
+  return { head, central, eocd };
+}
+
+// Minimal DER encoder used solely for generating a self-signed v2 test certificate.
+function der(tag, body) {
+  let length;
+  if (body.length < 128) length = Uint8Array.of(body.length);
+  else if (body.length < 256) length = Uint8Array.of(0x81, body.length);
+  else if (body.length < 65536) length = Uint8Array.of(0x82, body.length >>> 8, body.length & 255);
+  else length = Uint8Array.of(0x84, (body.length >>> 24) & 255, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255);
+  return concat(Uint8Array.of(tag), length, body);
+}
+function seq(...b) { return der(0x30, concat(...b)); }
+function set(...b) { return der(0x31, concat(...b)); }
+function oid(...numbers) {
+  const out = [numbers[0] * 40 + numbers[1]];
+  for (const number of numbers.slice(2)) {
+    let n = number, bytes = [n & 127];
+    while ((n >>>= 7) > 0) bytes.unshift((n & 127) | 0x80);
+    out.push(...bytes);
+  }
+  return der(0x06, Uint8Array.from(out));
+}
+function integer(bytes) {
+  const trimmed = bytes.length && bytes[0] & 0x80 ? concat(Uint8Array.of(0), bytes) : bytes;
+  return der(0x02, trimmed);
+}
+function certificateName() {
+  return seq(
+    set(seq(oid(2, 5, 4, 3), der(0x0c, encoder.encode('Hoya local LAT signing')))),
+    set(seq(oid(2, 5, 4, 10), der(0x0c, encoder.encode('Hoya APK Customizer')))),
+  );
+}
+function generalizedTime(date) {
+  const digits = date.toISOString().replace(/[-:]/g, '').replace(/\..*$/, 'Z').replace('T', '');
+  return der(0x18, encoder.encode(digits));
+}
+function sha256WithRsaAlg() { return seq(oid(1, 2, 840, 113549, 1, 1, 11), der(0x05, new Uint8Array())); }
+async function newSigningIdentity() {
+  const pair = await crypto.subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: Uint8Array.of(1, 0, 1), hash: 'SHA-256'}, true, ['sign', 'verify']);
+  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+  const serial = crypto.getRandomValues(new Uint8Array(16)); serial[0] &= 0x7f;
+  const now = new Date();
+  const later = new Date(now); later.setUTCFullYear(later.getUTCFullYear() + 25);
+  const before = new Date(now); before.setUTCDate(before.getUTCDate() - 1);
+  const alg = sha256WithRsaAlg();
+  const tbs = seq(der(0xa0, integer(Uint8Array.of(2))), integer(serial), alg,
+    certificateName(), seq(generalizedTime(before), generalizedTime(later)), certificateName(), spki);
+  const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, tbs));
+  const cert = seq(tbs, alg, der(0x03, concat(Uint8Array.of(0), signature)));
+  return { key: pair.privateKey, publicKey: pair.publicKey, pkcs8, spki, cert };
+}
+function b64(data) {
+  let s = ''; for (let i = 0; i < data.length; i += 32768) s += String.fromCharCode(...data.subarray(i, i + 32768));
+  return btoa(s);
+}
+function unb64(s) {
+  const bin = atob(s); return Uint8Array.from(bin, ch => ch.charCodeAt(0));
+}
+async function generateIdentity() { return newSigningIdentity(); }
+function exportIdentity(identity) {
+  return JSON.stringify({ version: 1, type: 'hoya-lat-signing-key', pkcs8: b64(identity.pkcs8),
+    spki: b64(identity.spki), cert: b64(identity.cert) }, null, 2);
+}
+async function importIdentity(json) {
+  const data = typeof json === 'string' ? JSON.parse(json) : json;
+  assert(data.type === 'hoya-lat-signing-key' && data.version === 1, 'Not a Hoya signing key backup');
+  const pkcs8 = unb64(data.pkcs8), spki = unb64(data.spki), cert = unb64(data.cert);
+  const key = await crypto.subtle.importKey('pkcs8', pkcs8, {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'}, true, ['sign']);
+  const publicKey = await crypto.subtle.importKey('spki', spki, {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'}, true, ['verify']);
+  const challenge = crypto.getRandomValues(new Uint8Array(32));
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, challenge);
+  assert(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, sig, challenge), 'Signing key backup has mismatched keys');
+  return {key, publicKey, pkcs8, spki, cert};
+}
+
+async function sha256(bytes) { return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)); }
+async function apkContentDigest(head, central, eocd) {
+  const chunks = [];
+  for (const section of [head, central, eocd]) {
+    for (let p = 0; p < section.length; p += 1048576) {
+      const chunk = section.subarray(p, p + 1048576);
+      chunks.push(await sha256(concat(Uint8Array.of(0xa5), u32(chunk.length), chunk)));
+    }
+  }
+  return sha256(concat(Uint8Array.of(0x5a), u32(chunks.length), ...chunks));
+}
+async function signZip({head, central, eocd}, identity) {
+  assert(identity?.key && identity.cert && identity.spki, 'Missing signing identity');
+  const digest = await apkContentDigest(head, central, eocd);
+  const digests = lengthPrefixed(lengthPrefixed(concat(u32(SIGNING_ALGORITHM), lengthPrefixed(digest))));
+  const certs = lengthPrefixed(lengthPrefixed(identity.cert));
+  const attributes = lengthPrefixed(new Uint8Array());
+  const signedData = concat(digests, certs, attributes);
+  const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', identity.key, signedData));
+  const signatures = lengthPrefixed(lengthPrefixed(concat(u32(SIGNING_ALGORITHM), lengthPrefixed(signature))));
+  const signer = lengthPrefixed(concat(lengthPrefixed(signedData), signatures, lengthPrefixed(identity.spki)));
+  const v2 = lengthPrefixed(signer);
+  const pair = concat(u64(v2.length + 4), u32(SIGNATURE_ID), v2);
+  const length = pair.length + 8 + 16;
+  const block = concat(u64(length), pair, u64(length), encoder.encode('APK Sig Block 42'));
+  const eocdSigned = eocd.slice();
+  eocdSigned.set(u32(head.length + block.length), 16);
+  return concat(head, block, central, eocdSigned);
+}
+
+function validatePackage(name) {
+  return /^dev\.hoya\.[a-z][a-z0-9]{10}$/.test(name) && name.length === ORIGINAL.length;
+}
+function randomPackage() {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(11));
+  const suffix = [...bytes].map((b, i) => alphabet[b % (i === 0 ? 26 : alphabet.length)]).join('');
+  return PREFIX + suffix;
+}
+
+async function customizeApk(input, packageName, identity, onProgress = () => {}) {
+  assert(validatePackage(packageName), 'Use a package name like dev.hoya.abcdefghijk (11 characters after dev.hoya.)');
+  const source = input instanceof Uint8Array ? input : new Uint8Array(input);
+  assert(source.length < 200 * 1024 * 1024, 'APK exceeds size limit');
+  onProgress('Reading APK');
+  const { entries, comment } = parseZip(source);
+  const required = new Set(['AndroidManifest.xml', 'classes.dex']);
+  let patched = 0;
+  const results = [];
+  for (const e of entries) {
+    if (/^META-INF\/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$/i.test(e.name)) continue;
+    if (/^(?:AndroidManifest\.xml|resources\.arsc|classes\d*\.dex)$/.test(e.name)) {
+      const bytes = await decompress(e);
+      const changes = patchPackage(bytes, packageName);
+      if (required.has(e.name)) {
+        assert(changes > 0, `The APK does not contain expected package references in ${e.name}. Only the official Hoya release is supported.`);
+        required.delete(e.name);
+      }
+      if (changes > 0) {
+        if (/^classes\d*\.dex$/.test(e.name)) await updateDexHeader(bytes);
+        results.push({...e, compressed: bytes, method: 0, size: bytes.length, crc: crc32(bytes)});
+        patched += changes;
+        continue;
+      }
+    }
+    results.push(e);
+  }
+  assert(required.size === 0 && patched > 0, 'The APK is missing required Hoya app entries');
+  assert(results.length <= 65534, 'APK contains too many entries');
+  onProgress('Repacking APK');
+  const zip = writeZip(results, comment);
+  onProgress('Signing APK (v2)');
+  const signed = await signZip(zip, identity);
+  // Read the result back before offering a download: wrong CD offsets are fatal.
+  const parsed = parseZip(signed);
+  assert(parsed.entries.length === results.length, 'Generated APK failed ZIP validation');
+  onProgress('Done');
+  return {apk: signed, replacedReferences: patched};
+}
+
+    const byId = id => document.getElementById(id);
+    const input = byId('apk'), keyfile = byId('keyfile'), name = byId('pkg');
+    let customized, identity, filename, backup;
+    name.value = randomPackage();
+    byId('randomize').addEventListener('click', () => { name.value = randomPackage(); name.focus(); });
+    function download(bytes, filename, type) {
+      const blob = new Blob([bytes], {type});
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url; anchor.download = filename;
+      document.body.append(anchor); anchor.click(); anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+    byId('customizer').addEventListener('submit', async event => {
+      event.preventDefault();
+      byId('result').classList.add('hidden');
+      const status = byId('status'), button = byId('create');
+      const pkg = name.value.trim();
+      if (!validatePackage(pkg)) { status.textContent = 'The package name must be dev.hoya. followed by 11 lowercase letters/digits, starting with a letter.'; status.className = 'status error'; return; }
+      if (!input.files[0]) return;
+      status.className = 'status'; button.disabled = true; customized = undefined;
+      try {
+        status.textContent = 'Reading official APK';
+        const source = new Uint8Array(await input.files[0].arrayBuffer());
+        // Validate the APK before spending time creating a signing identity.
+        identity = keyfile.files[0] ? await importIdentity(await keyfile.files[0].text()) : await generateIdentity();
+        const result = await customizeApk(source, pkg, identity, msg => { status.textContent = msg; });
+        customized = result.apk;
+        backup = exportIdentity(identity);
+        filename = `hoya-runner-${pkg}.apk`;
+        byId('result-summary').textContent = `${pkg} — ${result.replacedReferences} package references updated, APK re-signed.`;
+        status.textContent = 'APK successfully generated.';
+        byId('result').classList.remove('hidden');
+      } catch (e) {
+        status.className = 'status error';
+        status.textContent = e instanceof Error ? e.message : String(e);
+      } finally { button.disabled = false; }
+    });
+    byId('download').addEventListener('click', () => {
+      if (customized) download(customized, filename, 'application/vnd.android.package-archive');
+    });
+    byId('key-download').addEventListener('click', () => {
+      if (backup) download(backup, `hoya-signing-key-${name.value.trim()}.json`, 'application/json');
+    });
+  </script>
+</body>
+</html>
