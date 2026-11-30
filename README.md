@@ -98,7 +98,7 @@ device through the Appstore.
 **Different LAT developer accounts need different package names.** If
 Amazon rejects the release APK because the package belongs to another
 developer, open the [browser-based APK customizer]
-(https://bookcatkid.github.io/hoya-runtime-root/customize/). Select the
+(https://smrff.dev/hoya-runtime-root/). Select the
 release APK and generate a personalized, signed APK for your own LAT
 account. Upload that APK instead, and save the downloaded private signing
 key backup for future updates. The tool runs entirely in your browser;
