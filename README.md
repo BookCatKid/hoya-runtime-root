@@ -1,5 +1,13 @@
 # hoya-runtime-root
 
+**Do not update. The exploit is patched in the latest firmware.**
+The current release for this device, `PS75751/7860` (kernel
+`5.4.86-ab14`), fixes the bug, as does `PS75751/7855` (kernel
+`5.4.86-ab9`). This exploit cannot root either at any offset, and
+there is no known downgrade. Once the device takes an OTA update, it
+is over. Freeze updates before you start. See the firmware table in
+[docs/DEVICE.md](docs/DEVICE.md#firmware-builds-and-kernels).
+
 GhostLock kernel exploit (CVE-2026-43499, futex PI-requeue
 use-after-free) for the **Amazon Echo Show 15 (`hoya_ftv`)**, plus a
 self-contained Android app that runs it on the device.
@@ -8,14 +16,6 @@ self-contained Android app that runs it on the device.
 >
 > This is unfinished research code, not a product. It is **not** ready
 > for general use.
->
-> **Do not update. The exploit is patched in the latest firmware.**
-> The current release for this device, `PS75751/7860` (kernel
-> `5.4.86-ab14`), fixes the bug, as does `PS75751/7855` (kernel
-> `5.4.86-ab9`). This exploit cannot root either at any offset, and
-> there is no known downgrade. Once the device takes an OTA update, it
-> is over. Freeze updates before you start. See the firmware table in
-> [docs/DEVICE.md](docs/DEVICE.md#firmware-builds-and-kernels).
 >
 > - **Undocumented and difficult.** There is no installer and no
 >   troubleshooting guide. Expect to read the source and the logs to get
