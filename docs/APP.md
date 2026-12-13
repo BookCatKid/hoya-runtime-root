@@ -24,7 +24,7 @@ apps targeting API 29 or newer).
    appended to `files/ghost_run.log`.
    **ADB over TCP is a user choice, not a default.** The button cycles
    **Off / Until reboot** (default *Until reboot*) and applies at the
-   next root run — it does not toggle adbd itself. There is no at-boot
+   next root run; it does not toggle adbd itself. There is no at-boot
    option because the app could not revoke it later. Enabling restarts
    `adbd` (dropping any attached host) and needs a staged host key in
    `/data/misc/adb/adb_keys`. The 4444 nc shell stays full-root either

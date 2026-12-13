@@ -9,6 +9,14 @@ self-contained Android app that runs it on the device.
 > This is unfinished research code, not a product. It is **not** ready
 > for general use.
 >
+> **Do not update. The exploit is patched in the latest firmware.**
+> The current release for this device, `PS75751/7860` (kernel
+> `5.4.86-ab14`), fixes the bug, as does `PS75751/7855` (kernel
+> `5.4.86-ab9`). This exploit cannot root either at any offset, and
+> there is no known downgrade. Once the device takes an OTA update, it
+> is over. Freeze updates before you start. See the firmware table in
+> [docs/DEVICE.md](docs/DEVICE.md#firmware-builds-and-kernels).
+>
 > - **Undocumented and difficult.** There is no installer and no
 >   troubleshooting guide. Expect to read the source and the logs to get
 >   anywhere. Parts of the app are still rough.
@@ -19,8 +27,8 @@ self-contained Android app that runs it on the device.
 > - **One write can brick it.** `/system` and `/vendor` are dm-verity,
 >   and every boot-chain image (`boot`, `recovery`, `logo`, `reserved`,
 >   the bootloader blobs) is signature-checked before it runs. A write
->   the verifier rejects kills the device — verity fails on read, a bad
->   signed image may not even show a logo — and there is no known
+>   the verifier rejects kills the device (verity fails on read, a bad
+>   signed image may not even show a logo), and there is no known
 >   software way back; recovery means opening the case for eMMC-level
 >   bench work. Write only to `/odm`, `/product` and `/data`.
 > - **Support.** Issues and pull requests are welcome. A patch that
@@ -32,7 +40,7 @@ self-contained Android app that runs it on the device.
 >   yours.
 > - **No security boundaries.** Root is unauthenticated: port 4444
 >   hands `uid 0` to anything on your LAN, the mailbox and any loaded
->   grant module do the same locally, and the kernel is unpatched — any
+>   grant module do the same locally, and the kernel is unpatched: any
 >   installed app can run this exploit. A rooted hoya is a device where
 >   everything on it and on your network can be root. Use a network you
 >   control.

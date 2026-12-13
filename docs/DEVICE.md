@@ -15,9 +15,45 @@
 
 `exploit/src/targets/hoya-PS75741.7082N/` holds the offsets and build
 constants. The directory keeps the upstream target label; the tested
-device reports build `PS75751.7809N`. The offsets are keyed to kernel
-`5.4.86-ab7`, not the build string, so the one committed target covers
-both and any other build carrying that kernel.
+device reports build `PS75751.7809N` and kernel `5.4.86-ab7`. The
+offsets are keyed to that kernel, not the build string, and the label
+is historical: `PS75741/7082` actually ships `5.4.86-ab27`, so the
+offsets do not fit it.
+
+## Firmware builds and kernels
+
+The exploit is keyed to a kernel build, not a Fire OS build string.
+Amazon rebuilds the kernel per OTA, and the `-abN` counter is per
+branch, so it does not order builds globally. The `PS75741/7080`
+through `7082` line carries `ab25`-`ab27`. The `PS75751` line starts
+over at `ab4`.
+
+Kernel versions below were read from the `boot.img` in each public OTA,
+and each `remove_waiter` was disassembled to check the patch:
+
+| Fire OS build | Kernel | `remove_waiter` patch | Exploit |
+|---|---|---|---|
+| PS7500/3991 | 5.4.86-ab43 | no | untested, different branch |
+| PS7504/3919 | 5.4.86-ab23 | no | untested, different branch |
+| PS75741/7080 | 5.4.86-ab25 | no | untested, different branch |
+| PS75741/7081 | 5.4.86-ab26 | no | untested, different branch |
+| PS75741/7082 | 5.4.86-ab27 | no | untested, different branch |
+| PS75751/7806 | 5.4.86-ab4 | no | untested, same branch |
+| PS75751/7809 | 5.4.86-ab7 | no | supported, tested |
+| PS75751/7855 | 5.4.86-ab9 | yes | patched, not exploitable |
+| PS75751/7860 | 5.4.86-ab14 | yes | patched, not exploitable |
+
+The patch is in `remove_waiter()`: ab9 and ab14 clear
+`waiter->task->pi_blocked_on`, while ab7 and every earlier build clear
+`current->pi_blocked_on`, the requeuer's field. The dangling pointer
+left by a failed EDEADLK PI requeue is the target of the deposit
+route, so ab9 and ab14 cannot be rooted by this exploit at any offset.
+`rt_mutex_start_proxy_lock()` changed with it.
+
+Newer builds may exist. The current public list is at
+`https://ftvdb.com/echo/firmware/com.amazon.hoya.android.os/`. The
+newest recorded on 2026-12-12 is `PS75751/7860` (2026-12-07). Freeze
+OTA updates before anything else, see below.
 
 ## Exploit summary
 
@@ -221,7 +257,7 @@ the same directory.
 
 ## Freezing OTA updates
 
-Do this first. An OTA that replaces the kernel build ends the exploit —
+Do this first. An OTA that replaces the kernel build ends the exploit:
 the offsets and the sprayed layout are keyed to `5.4.86-ab7`, and a new
 build retires every measured number here.
 
@@ -237,10 +273,10 @@ runcon u:r:shell:s0 pm disable-user com.amazon.device.software.ota.override
 
 Verified on `PS75751.7809N`: persists as `enabled="3"` in
 `/data/system/users/0/package-restrictions.xml` and survives reboots.
-`com.amazon.device.smarthome.ota` was left enabled — it is the
+`com.amazon.device.smarthome.ota` was left enabled; it is the
 Zigbee/hub firmware service, not the OS updater.
 
-This freezes all OS updates, security patches included — that is the
+This freezes all OS updates, security patches included. That is the
 point here, but it is a trade, not a free win. Each command commits
 separately, so confirm both ran before treating the freeze as done
 (`pm list packages -d` shows the disabled set). To undo:
@@ -251,8 +287,8 @@ runcon u:r:shell:s0 pm enable com.amazon.device.software.ota.override
 ```
 
 Optional belt and braces: drop the OTA app's outbound traffic by uid.
-The uid is per-device — `dumpsys package com.amazon.device.software.ota
-| grep userId` gives `userId=10023` here — and the rules do not
+The uid is per-device (`dumpsys package com.amazon.device.software.ota
+| grep userId` gives `userId=10023` here) and the rules do not
 persist, so re-apply them after root:
 
 ```
@@ -260,54 +296,105 @@ iptables  -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
 ip6tables -I OUTPUT -m owner --uid-owner <ota-uid> -j DROP
 ```
 
-Both rules insert independently — if you want the block complete,
+Both rules insert independently. If you want the block complete,
 check both `iptables -L OUTPUT` and `ip6tables -L OUTPUT` show the
 DROP before relying on it.
 
 ## ADB on every boot
 
-The app's **Until reboot** mode only opens adbd after a successful run.
-To open it at every boot without rooting, write an init trigger once,
-while rooted, into `/odm/etc/init` — same directory and
-`vendor_configs_file` context as `home-redirect.rc`, mode 644:
+Two independent pieces: adbd must start, and it must listen on TCP.
+
+**adbd at boot.** Once, from any shell:
 
 ```
-on late_start
-    setprop service.adb.tcp.port 5555
-
-on property:service.adb.tcp.port=5555
-    restart adbd
+settings put global adb_enabled 1
 ```
 
-`service.adb.tcp.port` does not persist, so `late_start` re-sets it on
-each boot; the property trigger restarts `adbd` so the port binds.
-Verified on `PS75751.7809N`: `adb connect <ip>:5555` answers on a fresh
-boot with no exploit run. Revoke by deleting the file and rebooting.
+Verified on `PS75751.7809N` and in `services.odex` smali: FireOS's
+`setAdbEnabled` writes `persist.sys.usb.config=adb` on enable (`""` on
+disable, a clean toggle both ways). The property persists, and init
+starts adbd on every boot with no exploit run. Stock ships `none`/`mtp`
+here, so without this step the port setter below has nothing to
+restart.
+
+**TCP port.** `service.adb.tcp.port` does not persist; its persistent
+cousin `persist.adb.tcp.port` does, and adbd falls back to it (and
+copies it into the service prop) at startup. No `setprop` path writes
+it (the property ACL denies it for every domain tried, including
+kernel-domain uid 0), but `persist.*` values live in a plain file,
+`/data/property/persistent_properties`, and root can append a record
+there directly. Init publishes it on the next boot.
+
+The file is init's own append log: each record is
+`0x0A <len>` + `{0x0A <name-len> name, 0x12 <value-len> value}`.
+Verified on `PS75751.7809N`: append once while rooted,
+
+```
+cp /data/property/persistent_properties{,.bak}
+printf '\012\034\012\024persist.adb.tcp.port\022\0045555' \
+    >> /data/property/persistent_properties && sync
+```
+
+then `adb connect <ip>:5555` answers on a fresh boot with no exploit
+run. Revoke by restoring the `.bak` and rebooting. `adb tcpip` is not
+a substitute: it writes only the non-persistent prop.
+
+Do not bother with an `/odm/etc/init` setprop trigger for this: rc
+actions from that directory never execute (next section). The
+`ghost_adb_tcp.rc` still staged there is inert.
 
 Every boot then exposes adb on the LAN, gated only by the staged-key
 check under `ro.adb.secure`. Check `getprop ro.adb.secure` first: it is
 `1` on this build, but on an insecure build the same trigger opens an
-unauthenticated shell — weigh that before installing it.
+unauthenticated shell; weigh that before installing it.
+
+## /odm/etc/init rc rules
+
+Probe-verified on `PS75751.7809N` (an rc writing `persist.probe_*`
+markers on `boot`, `late_start`, and `property:dev.probe=1`, then
+firing `dev.probe` via `runcon u:r:init:s0 setprop`):
+
+- **Main init parses the directory.** Services register globally and
+  `class late_start` starts them: `init.svc.home_redirect` reads
+  `running` on a fresh boot, binary `/system/bin/sh`, seclabel
+  `u:r:shell:s0`, user shell. `/product/etc/init` is never parsed.
+- **Trigger actions never execute.** All three probe markers stayed
+  empty and *no* denial was logged; the actions are routed by path
+  prefix to the `vendor_init` subcontext, which never services the odm
+  queue. Do not put `on` triggers in `/odm` rc files; they are inert.
+- `vendor_init` itself is real (pid ~218 at 2.3 s) and does run
+  *vendor* phase actions. The `watermark_scale_factor`/
+  `exported_secure_prop` denials in early dmesg are it, not ours.
+- `seclabel` must resolve to a real domain. `u:r:su:s0` is absent
+  from this sepolicy (service skipped silently); `u:r:shell:s0` works.
+  The domain bounds the payload: shell can insmod only while permissive.
+- `disabled` services never class-start; explicit `ctl.start` is denied
+  for `vendor_init`.
+- A crashed `oneshot` also reads `init.svc.*=stopped`, so "never
+  started" and "started and died" are indistinguishable without a
+  marker. Raw `finit_module` on arm64 is syscall **273**, not x86_64's
+  313 (issue #3's ENOSYS cost them several reboots of confusion exactly
+  here).
 
 ## Kernel module: deterministic re-root
 
 `mod/` builds `ghost_grant.ko`: once it is loaded, any root grant is a
 write to `/proc/ghost_grant` (`commit_creds(prepare_kernel_cred)` on
 the writer). It lives in the kernel, so it survives app force-stops
-and uninstalls — the exploit is needed once per boot instead of once
+and uninstalls; the exploit is needed once per boot instead of once
 per root session.
 
 Push the `.ko` to `/data/local/tmp/ghost_grant.ko` and the daemon loads
-it automatically after every successful run — the file persists across
+it automatically after every successful run. The file persists across
 reboots, so one push is the whole setup. The auto-load lives in
 `ghost_rootd`, so only the daemon root path gets it (the `MODPROBE` and
-`CORE` returns never reach it). To opt out, delete the file — that
-stops future auto-loads; a module already resident stays until
+`CORE` returns never reach it). To opt out, delete the file; that
+stops future auto-loads. A module already resident stays until
 `rmmod ghost_grant` or the next reboot.
 
 Why an unsigned module loads on this `MODVERSIONS=y` build (issue #3):
 `CONFIG_MODULE_SIG` is off, and 5.4's version checks warn-and-allow
-when a `__versions` entry is missing — no `Module.symvers` needed.
+when a `__versions` entry is missing, so no `Module.symvers` is needed.
 `vermagic` must match exactly (`5.4.86-ab7 SMP preempt mod_unload
 modversions aarch64`): build against vanilla 5.4.86 with the device
 `/proc/config.gz`, `CONFIG_LOCALVERSION="-ab7"` and
@@ -321,13 +408,15 @@ make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M=<repo>/mod modules
 
 On macOS the host tools also need GNU sed/coreutils, libelf, OpenSSL
 and a `uuid_t` collision rename in `scripts/mod/file2alias.c`; a Linux
-host needs none of that.
+host needs none of that. If you insmod via a raw syscall in your own
+loader: arm64 `finit_module` is syscall **273** (x86_64's 313 dies
+ENOSYS with no useful log, issue #3).
 
 Verified on `PS75751.7809N`: a `uid=2000` adb shell wrote to
 `/proc/ghost_grant` and immediately had
 `uid=0(root) context=u:r:kernel:s0`. `mod/ghost_grant.c` is the whole
 thing; a bad `struct` layout would panic at insmod, which a reboot
-clears — the load-time risk is bounded by a reboot.
+clears, so the load-time risk is bounded by a reboot.
 
 ## App-uid note (oom_score_adj)
 
@@ -337,6 +426,14 @@ service. A visible activity forces `oom_score_adj=0`, under which the LMK
 never trims idle shaping children and the deposit misses. The companion
 app therefore runs the payload inside a foreground service.
 
+The payload also runs from a plain adb shell (issue #3, validated):
+launch it `setsid` + `nohup` + `</dev/null` (a plain `&` job dies with
+the adb session and mimics an exploit failure), and set
+`oom_score_adj=200` on it first, since a shell's default `-1000` is the
+wrong scheduling regime for the forge step. This is the recovery path
+if the app ever can't run: adbd is init-level, so push the payload, run
+it, revert whatever broke.
+
 ## Verified partitions: never write raw block devices
 
 Two layers check partitions, and both brick on a bad write:
@@ -344,22 +441,22 @@ Two layers check partitions, and both brick on a bad write:
 - `/system` and `/vendor` mount through dm-verity (`dm-0`, `dm-1`):
   the kernel checks every block against a hash tree whose root lives
   in the signed boot chain. A changed block fails verification on
-  read — and if the boot path reads it, the device boot-loops.
+  read, and if the boot path reads it, the device boot-loops.
 - `boot`, `recovery`, `logo`, `reserved` and the bootloader blobs are
   signature-checked by earlier stages before they run. An image that
-  reads back perfectly after your write still fails at boot — and
+  reads back perfectly after your write still fails at boot, and
   fails early: no logo, no fastboot, just a reset loop. Read-back
   verifies your bytes, never the signature.
 
 There is no known software way back from either: no fastboot flash and
 no known bootrom escape for the T7 (an unlock itself is not ruled
-out — the table above). A dead unit is not always gone: the eMMC can
+out; the table above). A dead unit is not always gone: the eMMC can
 be rewritten in place with the SoC held in reset, but that is bench
 work needing dumps of whatever was overwritten. Without that equipment
 or the dumps, one write is a permanent brick.
 
-`/odm` and `/product` are plain ext4, not verified — that is why the
-init triggers above can live there. Everything this project writes
+`/odm` and `/product` are plain ext4, not verified, which is why the
+init rc files above can live there. Everything this project writes
 goes to `/odm`, `/data`, or nowhere.
 
 ## Boot-chain notes (negative results)
@@ -368,7 +465,7 @@ From issue #3's bootloader dig: no software-only persistence path found.
 
 - The appended RSA-PSS cert (`Amazon Lab126, Common Kernel Signing
   Production CA`, `product:hoya` signer) appears only inside the
-  boot/recovery images, not in the bootloader partition — whatever
+  boot/recovery images, not in the bootloader partition; whatever
   verifies it uses a different, non-extractable key.
 - The bootloader partition is a chain of `@ML `-magic blobs with
   per-blob signatures; no U-Boot strings in the clear
